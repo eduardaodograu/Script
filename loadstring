@@ -1,0 +1,554 @@
+--// Position Saver + Key System (Tema Roxo Dark/Neon 2026)
+--// + Tela de Carregamento Animada + "Script executado com sucesso!" no final
+--// + Função Noclip Segura
+
+local CorrectKey = "eduardonoah"   -- ← sua key
+
+local Players        = game:GetService("Players")
+local TweenService   = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local RunService     = game:GetService("RunService")
+
+local player         = Players.LocalPlayer
+local savedPosition  = nil
+local noclipEnabled  = false
+local noclipConnection = nil
+
+local gui            = nil
+local mainFrame      = nil
+local isMinimized    = false
+local isGuiOpen      = false
+
+-- Cores roxas
+local COLOR_BG       = Color3.fromRGB(18, 15, 28)
+local COLOR_ACCENT   = Color3.fromRGB(140, 80, 255)
+local COLOR_ACCENT_D = Color3.fromRGB(100, 50, 200)
+local COLOR_TEXT     = Color3.fromRGB(225, 210, 255)
+local COLOR_BUTTON   = Color3.fromRGB(45, 35, 70)
+local COLOR_STROKE   = Color3.fromRGB(160, 110, 255)
+local COLOR_GETKEY   = Color3.fromRGB(110, 60, 210)
+local COLOR_NOCLIP_ON = Color3.fromRGB(80, 200, 120)   -- Verde para quando ativo
+local COLOR_NOCLIP_OFF = Color3.fromRGB(200, 80, 100)  -- Vermelho para quando inativo
+
+-- =================================================================
+-- Notificação
+-- =================================================================
+local function notify(text, isError)
+    local color = isError and Color3.fromRGB(255, 90, 120) or COLOR_ACCENT
+    
+    local sg = Instance.new("ScreenGui")
+    sg.ResetOnSpawn = false
+    sg.Parent = game:GetService("CoreGui")
+    
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(0, 360, 0, 75)
+    frame.Position = UDim2.new(1, 20, 1, 20)
+    frame.BackgroundColor3 = COLOR_BG
+    frame.BorderSizePixel = 0
+    frame.Parent = sg
+    
+    local corner = Instance.new("UICorner", frame)
+    corner.CornerRadius = UDim.new(0, 14)
+    
+    local stroke = Instance.new("UIStroke", frame)
+    stroke.Color = color
+    stroke.Thickness = 1.6
+    stroke.Transparency = 0.4
+    
+    local label = Instance.new("TextLabel", frame)
+    label.Size = UDim2.new(1, -20, 1, -16)
+    label.Position = UDim2.new(0, 10, 0, 8)
+    label.BackgroundTransparency = 1
+    label.Text = text
+    label.TextColor3 = COLOR_TEXT
+    label.Font = Enum.Font.GothamSemibold
+    label.TextSize = 16
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.TextWrapped = true
+    
+    frame.Position = UDim2.new(1, 380, 1, 20)
+    TweenService:Create(frame, TweenInfo.new(0.5, Enum.EasingStyle.Back), {
+        Position = UDim2.new(1, -380, 1, -95)
+    }):Play()
+    
+    task.delay(4, function()
+        TweenService:Create(frame, TweenInfo.new(0.6), {Position = UDim2.new(1, 20, 1, 20), BackgroundTransparency = 1}):Play()
+        TweenService:Create(label, TweenInfo.new(0.6), {TextTransparency = 1}):Play()
+        task.delay(0.65, function() sg:Destroy() end)
+    end)
+end
+
+-- =================================================================
+-- Função Noclip (Segura)
+-- =================================================================
+local function toggleNoclip(button)
+    if not player.Character then
+        notify("Sem character encontrado!", true)
+        return
+    end
+    
+    noclipEnabled = not noclipEnabled
+    
+    if noclipEnabled then
+        -- Ativar noclip
+        if noclipConnection then
+            noclipConnection:Disconnect()
+            noclipConnection = nil
+        end
+        
+        noclipConnection = RunService.Stepped:Connect(function()
+            if not noclipEnabled then return end
+            if not player.Character then
+                -- Se o character morreu, desativa automaticamente
+                noclipEnabled = false
+                if button then
+                    button.Text = "Noclip (OFF)"
+                    button.BackgroundColor3 = COLOR_NOCLIP_OFF
+                end
+                if noclipConnection then
+                    noclipConnection:Disconnect()
+                    noclipConnection = nil
+                end
+                return
+            end
+            
+            local character = player.Character
+            local humanoid = character:FindFirstChildOfClass("Humanoid")
+            local rootPart = character:FindFirstChild("HumanoidRootPart")
+            
+            if humanoid and rootPart and humanoid.Health > 0 then
+                for _, part in pairs(character:GetDescendants()) do
+                    if part:IsA("BasePart") and part.CanCollide then
+                        part.CanCollide = false
+                    end
+                end
+            end
+        end)
+        
+        notify("Noclip ATIVADO!")
+        if button then
+            button.Text = "Noclip (ON)"
+            button.BackgroundColor3 = COLOR_NOCLIP_ON
+        end
+    else
+        -- Desativar noclip
+        if noclipConnection then
+            noclipConnection:Disconnect()
+            noclipConnection = nil
+        end
+        
+        -- Restaurar CanCollide das partes do character
+        if player.Character then
+            local character = player.Character
+            for _, part in pairs(character:GetDescendants()) do
+                if part:IsA("BasePart") then
+                    part.CanCollide = true
+                end
+            end
+        end
+        
+        notify("Noclip DESATIVADO!")
+        if button then
+            button.Text = "Noclip (OFF)"
+            button.BackgroundColor3 = COLOR_NOCLIP_OFF
+        end
+    end
+end
+
+-- =================================================================
+-- Funções principais existentes
+-- =================================================================
+local function savePosition()
+    if not player.Character then return end
+    local hrp = player.Character:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    savedPosition = hrp.Position
+    notify("Posição salva com sucesso!")
+end
+
+local function teleportToSaved()
+    if not player.Character then return end
+    local hrp = player.Character:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    if savedPosition then
+        hrp.CFrame = CFrame.new(savedPosition + Vector3.new(0, 3.4, 0))
+        notify("Teleportado com sucesso!")
+    else
+        notify("Nenhuma posição salva ainda.", true)
+    end
+end
+
+local function minimize()
+    if isMinimized then return end
+    isMinimized = true
+    TweenService:Create(mainFrame, TweenInfo.new(0.45, Enum.EasingStyle.Quint), {
+        Size = UDim2.new(0, 200, 0, 48),
+        Position = UDim2.new(1, -220, 0, 12)
+    }):Play()
+    mainFrame.Title.Text = "Pos. Saver"
+    mainFrame.CloseBtn.Visible = false
+    mainFrame.MinBtn.Visible = false
+    mainFrame.MaxBtn.Visible = true
+end
+
+local function maximize()
+    if not isMinimized then return end
+    isMinimized = false
+    TweenService:Create(mainFrame, TweenInfo.new(0.45, Enum.EasingStyle.Quint), {
+        Size = UDim2.new(0, 310, 0, 265), -- Aumentei a altura para acomodar o novo botão
+        Position = UDim2.new(1, -330, 0, 24)
+    }):Play()
+    mainFrame.Title.Text = "Position Saver"
+    mainFrame.CloseBtn.Visible = true
+    mainFrame.MinBtn.Visible = true
+    mainFrame.MaxBtn.Visible = false
+end
+
+-- =================================================================
+-- TELA DE CARREGAMENTO ANIMADA
+-- =================================================================
+local function showLoadingScreen(callback)
+    local loadGui = Instance.new("ScreenGui")
+    loadGui.Name = "LoadingScreen"
+    loadGui.ResetOnSpawn = false
+    loadGui.Parent = game:GetService("CoreGui")
+    
+    local bg = Instance.new("Frame", loadGui)
+    bg.Size = UDim2.new(1, 0, 1, 0)
+    bg.BackgroundColor3 = Color3.fromRGB(10, 8, 18)
+    bg.BackgroundTransparency = 0.4
+    bg.BorderSizePixel = 0
+    
+    local spinnerFrame = Instance.new("Frame", bg)
+    spinnerFrame.Size = UDim2.new(0, 80, 0, 80)
+    spinnerFrame.Position = UDim2.new(0.5, -40, 0.5, -100)
+    spinnerFrame.BackgroundTransparency = 1
+    
+    local spinner = Instance.new("ImageLabel", spinnerFrame)
+    spinner.Size = UDim2.new(1, 0, 1, 0)
+    spinner.BackgroundTransparency = 1
+    spinner.Image = "rbxassetid://6034833295"
+    spinner.ImageColor3 = COLOR_ACCENT
+    spinner.Rotation = 0
+    
+    local rotTween = TweenService:Create(spinner, TweenInfo.new(1.8, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1), {Rotation = 360})
+    rotTween:Play()
+    
+    local text = Instance.new("TextLabel", bg)
+    text.Size = UDim2.new(0, 300, 0, 60)
+    text.Position = UDim2.new(0.5, -150, 0.5, 20)
+    text.BackgroundTransparency = 1
+    text.Text = "Carregando"
+    text.TextColor3 = COLOR_TEXT
+    text.Font = Enum.Font.GothamBold
+    text.TextSize = 28
+    
+    local dots = ""
+    local dotConnection
+    dotConnection = game:GetService("RunService").Heartbeat:Connect(function()
+        if not loadGui.Parent then dotConnection:Disconnect() return end
+        dots = dots == "..." and "" or (dots .. ".")
+        text.Text = "Carregando" .. dots
+    end)
+    
+    bg.BackgroundTransparency = 1
+    text.TextTransparency = 1
+    spinner.ImageTransparency = 1
+    TweenService:Create(bg, TweenInfo.new(0.6), {BackgroundTransparency = 0.4}):Play()
+    TweenService:Create(text, TweenInfo.new(0.6), {TextTransparency = 0}):Play()
+    TweenService:Create(spinner, TweenInfo.new(0.6), {ImageTransparency = 0}):Play()
+    
+    task.spawn(function()
+        task.wait(0.3)
+        callback()          -- Cria a GUI principal
+        task.wait(0.8)      -- Tempo mínimo de exibição
+        
+        -- Fade out
+        local fadeOut = TweenService:Create(bg, TweenInfo.new(0.7), {BackgroundTransparency = 1})
+        fadeOut:Play()
+        TweenService:Create(text, TweenInfo.new(0.7), {TextTransparency = 1}):Play()
+        TweenService:Create(spinner, TweenInfo.new(0.7), {ImageTransparency = 1}):Play()
+        
+        fadeOut.Completed:Connect(function()
+            loadGui:Destroy()
+            dotConnection:Disconnect()
+            
+            -- Mensagem final de sucesso APÓS o loading desaparecer
+            notify("Script executado com sucesso!", false)
+        end)
+    end)
+end
+
+-- =================================================================
+-- Criação da GUI Principal (com botão Noclip)
+-- =================================================================
+local function createMainGui()
+    if isGuiOpen then return end
+    isGuiOpen = true
+
+    gui = Instance.new("ScreenGui")
+    gui.Name = "PositionHelper"
+    gui.ResetOnSpawn = false
+    gui.Parent = game:GetService("CoreGui")
+
+    mainFrame = Instance.new("Frame")
+    mainFrame.Size = UDim2.new(0, 310, 0, 265) -- Altura aumentada para 265
+    mainFrame.Position = UDim2.new(1, -330, 0, 24)
+    mainFrame.BackgroundColor3 = COLOR_BG
+    mainFrame.BorderSizePixel = 0
+    mainFrame.Parent = gui
+
+    local corner = Instance.new("UICorner", mainFrame)
+    corner.CornerRadius = UDim.new(0, 16)
+
+    local stroke = Instance.new("UIStroke", mainFrame)
+    stroke.Color = COLOR_STROKE
+    stroke.Thickness = 1.8
+    stroke.Transparency = 0.35
+
+    local title = Instance.new("TextLabel")
+    title.Name = "Title"
+    title.Size = UDim2.new(1, -90, 0, 45)
+    title.Position = UDim2.new(0, 14, 0, 2)
+    title.BackgroundTransparency = 1
+    title.Text = "Position Saver"
+    title.TextColor3 = COLOR_ACCENT
+    title.Font = Enum.Font.GothamBlack
+    title.TextSize = 22
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.Parent = mainFrame
+
+    local function createWindowBtn(name, posX, color, text, visible, callback)
+        local btn = Instance.new("TextButton")
+        btn.Name = name
+        btn.Size = UDim2.new(0, 38, 0, 38)
+        btn.Position = UDim2.new(1, posX, 0, 4)
+        btn.BackgroundColor3 = color
+        btn.Text = text
+        btn.TextColor3 = Color3.new(1,1,1)
+        btn.Font = Enum.Font.GothamBold
+        btn.TextSize = 22
+        btn.Visible = visible
+        btn.Parent = mainFrame
+        local c = Instance.new("UICorner", btn)
+        c.CornerRadius = UDim.new(0, 10)
+        btn.MouseButton1Click:Connect(callback)
+        return btn
+    end
+
+    createWindowBtn("CloseBtn", -48, Color3.fromRGB(190, 60, 90), "×", true, function()
+        -- Desativar noclip ao fechar a GUI
+        if noclipEnabled then
+            toggleNoclip()
+        end
+        if gui then gui:Destroy() end
+        isGuiOpen = false
+    end)
+
+    createWindowBtn("MinBtn", -92, COLOR_BUTTON, "−", true, minimize)
+
+    createWindowBtn("MaxBtn", -48, COLOR_BUTTON, "+", false, maximize)
+
+    local function createActionBtn(text, yScale, callback, customColor)
+        local btn = Instance.new("TextButton")
+        btn.Size = UDim2.new(0.88, 0, 0, 48) -- Altura um pouco menor para caber 4 botões
+        btn.Position = UDim2.new(0.06, 0, yScale, 0)
+        btn.BackgroundColor3 = customColor or COLOR_BUTTON
+        btn.BorderSizePixel = 0
+        btn.Text = text
+        btn.TextColor3 = COLOR_TEXT
+        btn.Font = Enum.Font.GothamSemibold
+        btn.TextSize = 18
+        btn.Parent = mainFrame
+        local c = Instance.new("UICorner", btn)
+        c.CornerRadius = UDim.new(0, 12)
+        local s = Instance.new("UIStroke", btn)
+        s.Color = COLOR_ACCENT_D
+        s.Thickness = 1.2
+        s.Transparency = 0.5
+        btn.MouseButton1Click:Connect(callback)
+        return btn
+    end
+
+    createActionBtn("Salvar Posição Atual", 0.18, savePosition)
+    createActionBtn("Teleportar para Salva", 0.38, teleportToSaved)
+    
+    -- Botão Noclip (inicia desativado)
+    local noclipBtn = createActionBtn("Noclip (OFF)", 0.58, function()
+        toggleNoclip(noclipBtn)
+    end, COLOR_NOCLIP_OFF)
+    
+    -- Opcional: Botão para resetar noclip caso o character morra
+    createActionBtn("Reset Character", 0.78, function()
+        if player.Character then
+            player.Character:BreakJoints()
+            task.wait(1)
+            player.LoadCharacter:Invoke(player)
+            -- Desativar noclip ao resetar
+            if noclipEnabled then
+                toggleNoclip(noclipBtn)
+            end
+            notify("Character resetado!")
+        end
+    end)
+
+    -- Drag
+    local dragging, dragInput, dragStart, startPos
+    title.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPos = mainFrame.Position
+            input.Changed:Connect(function() if input.UserInputState == Enum.UserInputState.End then dragging = false end end)
+        end
+    end)
+
+    title.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+            dragInput = input
+        end
+    end)
+
+    UserInputService.InputChanged:Connect(function(input)
+        if input == dragInput and dragging then
+            local delta = input.Position - dragStart
+            mainFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end)
+    
+    -- Monitorar morte do character para desativar noclip automaticamente
+    player.CharacterAdded:Connect(function(newCharacter)
+        if noclipEnabled then
+            -- Pequeno delay para garantir que o character carregou
+            task.wait(0.5)
+            if noclipBtn then
+                toggleNoclip(noclipBtn)
+            end
+        end
+    end)
+end
+
+-- =================================================================
+-- Key System
+-- =================================================================
+local function createKeySystem()
+    local sg = Instance.new("ScreenGui")
+    sg.Name = "KeySystemRoxo"
+    sg.ResetOnSpawn = false
+    sg.Parent = game:GetService("CoreGui")
+
+    local frame = Instance.new("Frame", sg)
+    frame.Size = UDim2.new(0, 420, 0, 340)
+    frame.Position = UDim2.new(0.5, -210, 0.5, -170)
+    frame.BackgroundColor3 = COLOR_BG
+    frame.BorderSizePixel = 0
+
+    local corner = Instance.new("UICorner", frame)
+    corner.CornerRadius = UDim.new(0, 18)
+
+    local stroke = Instance.new("UIStroke", frame)
+    stroke.Color = COLOR_STROKE
+    stroke.Thickness = 2
+    stroke.Transparency = 0.3
+
+    local titleLbl = Instance.new("TextLabel", frame)
+    titleLbl.Size = UDim2.new(1,0,0,65)
+    titleLbl.BackgroundTransparency = 1
+    titleLbl.Text = "Key System"
+    titleLbl.TextColor3 = COLOR_ACCENT
+    titleLbl.Font = Enum.Font.GothamBlack
+    titleLbl.TextSize = 34
+
+    local input = Instance.new("TextBox", frame)
+    input.Size = UDim2.new(0.82, 0, 0, 58)
+    input.Position = UDim2.new(0.09, 0, 0.22, 0)
+    input.BackgroundColor3 = Color3.fromRGB(35, 30, 55)
+    input.TextColor3 = COLOR_TEXT
+    input.PlaceholderText = "Digite a key..."
+    input.PlaceholderColor3 = Color3.fromRGB(140, 120, 200)
+    input.Text = ""
+    input.Font = Enum.Font.GothamSemibold
+    input.TextSize = 20
+    input.ClearTextOnFocus = false
+    local cInput = Instance.new("UICorner", input)
+    cInput.CornerRadius = UDim.new(0, 12)
+
+    local status = Instance.new("TextLabel", frame)
+    status.Size = UDim2.new(0.82, 0, 0, 50)
+    status.Position = UDim2.new(0.09, 0, 0.42, 0)
+    status.BackgroundTransparency = 1
+    status.Text = ""
+    status.TextColor3 = Color3.fromRGB(255, 100, 140)
+    status.Font = Enum.Font.Gotham
+    status.TextSize = 17
+    status.TextWrapped = true
+
+    local verify = Instance.new("TextButton", frame)
+    verify.Size = UDim2.new(0.82, 0, 0, 60)
+    verify.Position = UDim2.new(0.09, 0, 0.58, 0)
+    verify.BackgroundColor3 = COLOR_ACCENT_D
+    verify.TextColor3 = Color3.new(1,1,1)
+    verify.Text = "Verificar Key"
+    verify.Font = Enum.Font.GothamBold
+    verify.TextSize = 22
+    local cVerify = Instance.new("UICorner", verify)
+    cVerify.CornerRadius = UDim.new(0, 14)
+
+    local getKeyBtn = Instance.new("TextButton", frame)
+    getKeyBtn.Size = UDim2.new(0.82, 0, 0, 58)
+    getKeyBtn.Position = UDim2.new(0.09, 0, 0.80, 0)
+    getKeyBtn.BackgroundColor3 = COLOR_GETKEY
+    getKeyBtn.TextColor3 = Color3.new(1,1,1)
+    getKeyBtn.Text = "Get Key → Discord"
+    getKeyBtn.Font = Enum.Font.GothamBold
+    getKeyBtn.TextSize = 21
+    local cGet = Instance.new("UICorner", getKeyBtn)
+    cGet.CornerRadius = UDim.new(0, 14)
+    local glowStroke = Instance.new("UIStroke", getKeyBtn)
+    glowStroke.Color = Color3.fromRGB(200, 140, 255)
+    glowStroke.Thickness = 2
+    glowStroke.Transparency = 0.3
+
+    getKeyBtn.MouseButton1Click:Connect(function()
+        local link = "https://discord.gg/nwkv9kCh"
+        local success = pcall(setclipboard, link)
+        if success then
+            notify("Link copiado!\nCole no navegador:\n" .. link)
+        else
+            notify("Copie manualmente:\n" .. link)
+        end
+    end)
+
+    local clicking = false
+    verify.MouseButton1Click:Connect(function()
+        if clicking then return end
+        clicking = true
+        
+        local key = input.Text:match("^%s*(.-)%s*$") or ""
+        if key == CorrectKey then
+            status.Text = "Key válida! Iniciando..."
+            status.TextColor3 = COLOR_ACCENT
+            
+            sg:Destroy()
+            showLoadingScreen(function()
+                createMainGui()
+            end)
+        else
+            status.Text = "Key incorreta!"
+            status.TextColor3 = Color3.fromRGB(255, 100, 140)
+            input.Text = ""
+            task.wait(0.4)
+            clicking = false
+        end
+    end)
+
+    task.spawn(function()
+        task.wait(0.2)
+        input:CaptureFocus()
+    end)
+end
+
+-- Inicia tudo
+createKeySystem()
+
+print("Key system com loading animation e NOCLIP iniciada → key = " .. CorrectKey)
